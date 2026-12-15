@@ -414,7 +414,7 @@ function openActivity(id) {{
   document.getElementById('map').style.display = useLeaflet ? 'block' : 'none';
   document.getElementById('mapCanvas').style.display = useLeaflet ? 'none' : 'block';
   if (useLeaflet) {{
-    if (!map) {{ map=L.map('map'); L.tileLayer('https://tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png',{{attribution:'© OpenStreetMap'}}).addTo(map); }}
+    if (!map) {{ map=L.map('map'); L.tileLayer('https://{{s}}.basemaps.cartocdn.com/dark_all/{{z}}/{{x}}/{{y}}{{r}}.png',{{attribution:'© OpenStreetMap contributors © CARTO',subdomains:'abcd',maxZoom:20}}).addTo(map); }}
     if (trail) {{ map.removeLayer(trail); trail=null; }}
     if (marker) {{ map.removeLayer(marker); marker=null; }}
     if (window._full) {{ map.removeLayer(window._full); }}
