@@ -105,7 +105,7 @@ if _want:
         for i, _ in enumerate(pool.map(route_for, _want), 1):
             if i % 25 == 0 or i == len(_want):
                 print(f'  {i}/{len(_want)} routes')
-    json.dump(polylines, open(cache_path, 'w'))
+    json.dump(polylines, open(cache_path, 'w', encoding='utf-8'))
 
 acts = []
 for a in raw_acts:
@@ -156,7 +156,7 @@ for a, b in zip(ws, ws[1:]):
 longest = max(acts, key=lambda a: a['km'])
 fast_candidates = [a for a in acts if a['km'] >= 5 and a['pace']]
 fast = min(fast_candidates, key=lambda a: a['pace']) if fast_candidates else None
-fast_card = (f'<div class="card"><div class="num">{pace_str(fast["pace"])} /km</div>'
+fast_card = (f'<div class="card"><div class="num">{fast["pace"]//60}:{fast["pace"]%60:02d} /km</div>'
              f'<div class="lab">Fastest run over 5 km — {fast["km"]} km on {fast["date"]}</div></div>') if fast else ''
 big_month = max(months, key=lambda m: m['km'])
 wkm = collections.Counter()
@@ -171,7 +171,7 @@ def pace_str(s):
 DATA = json.dumps({'acts': acts, 'months': months}, separators=(',', ':'))
 
 bars = ''.join(
-    f'<div class="bar-col" onclick="showMonth(\'{m["key"]}\',\'{m["label"]} 2026\')" title="{m["label"]}: {m["km"]} km, {m["runs"]} runs — click to view">'
+    f'<div class="bar-col" onclick="showMonth(\'{m["key"]}\',\'{m["label"]} {YEAR}\')" title="{m["label"]}: {m["km"]} km, {m["runs"]} runs — click to view">'
     f'<div class="bar-val">{round(m["km"])}</div><div class="bar" style="height:{m["h"]}%"></div>'
     f'<div class="bar-lab">{m["label"]}</div></div>' for m in months)
 
@@ -293,7 +293,7 @@ html = f"""<!DOCTYPE html>
   <h2>Highlights</h2>
   <div class="hl">
     <div class="card"><div class="num">{longest['km']} km</div><div class="lab">Longest run — {longest['date']}</div></div>
-    <div class="card"><div class="num">{pace_str(fast['pace'])} /km</div><div class="lab">Fastest run over 5 km — {fast['km']} km on {fast['date']}</div></div>
+    {fast_card}
     <div class="card"><div class="num">{round(big_week_km,1)} km</div><div class="lab">Biggest week — week of {big_week_start.isoformat()}</div></div>
     <div class="card"><div class="num">{big_month['km']} km</div><div class="lab">Biggest month — {big_month['label']} {YEAR} ({big_month['runs']} runs)</div></div>
     <div class="card"><div class="num">{sum(1 for a in acts if a['km']>=10)}</div><div class="lab">runs of 10 km or more</div></div>
@@ -455,6 +455,6 @@ document.addEventListener('keydown', e=>{{ if(e.key==='Escape') closeModal(); }}
 """
 
 out = os.path.join(BASE, 'index.html')
-open(out, 'w').write(html)
+open(out, 'w', encoding='utf-8').write(html)
 print('wrote', out, len(html), 'bytes;', len(acts), 'activities;',
       sum(1 for a in acts if len(a['route']) > 1), 'with routes')

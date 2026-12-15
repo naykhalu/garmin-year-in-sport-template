@@ -20,10 +20,13 @@ can reveal where you live. Think before publishing it publicly.
 1. Get a Garmin Personal API key from Garmin's developer program.
 2. Clone or download this repo.
 3. Copy `.env.example` to `.env` and fill in your key, display name and year.
+   On Windows, make sure the file is really named `.env`, not `.env.txt`
+   (turn on "File name extensions" in Explorer to check).
 4. Run:
 
    ```bash
-   python3 generate.py
+   python3 generate.py        # macOS / Linux
+   py generate.py             # Windows (or: python generate.py)
    ```
 
 5. Open the generated `index.html` in your browser.
