@@ -228,13 +228,19 @@ html = f"""<!DOCTYPE html>
   #map {{ width:100%; height:56vh; background:#0D1526; }}
   #mapCanvas {{ width:100%; height:56vh; display:block; background:#0D1526; }}
   .modal-body {{ padding:20px 24px 24px; }}
-  .modal-title {{ font-size:22px; font-weight:800; }}
-  .modal-meta {{ color:#9FB0C9; font-size:14px; margin:6px 0 16px; line-height:1.6; }}
+  .modal-title {{ font-size:24px; font-weight:800; color:#FFFFFF; letter-spacing:.2px; }}
+  .modal-meta {{ margin:14px 0 18px; display:grid; grid-template-columns:1fr 1fr; gap:8px 28px; }}
+  .stat-row {{ display:flex; justify-content:space-between; align-items:baseline; border-bottom:1px solid #1E2C47; padding:6px 0; }}
+  .stat-lab {{ color:#7E8FAD; font-size:12px; font-weight:700; letter-spacing:1.2px; text-transform:uppercase; }}
+  .stat-val {{ font-size:16px; font-weight:700; font-variant-numeric:tabular-nums; }}
+  .v-date {{ color:#E8EEF7; }} .v-dist {{ color:#2DD4BF; }} .v-dur {{ color:#C9A86A; }}
+  .v-pace {{ color:#7DD3FC; }} .v-elev {{ color:#A3E635; }} .v-hr {{ color:#FB7185; }} .v-cal {{ color:#FBBF24; }}
+  @media (max-width:640px) {{ .modal-meta {{ grid-template-columns:1fr; }} }}
   .controls {{ display:flex; gap:12px; align-items:center; }}
   .play-btn {{ background:#C9A86A; color:#fff; border:none; border-radius:12px; padding:12px 26px; font-size:16px; font-weight:700; cursor:pointer; }}
   .prog {{ flex:1; height:8px; background:#22304D; border-radius:4px; overflow:hidden; }}
-  .prog-fill {{ height:100%; width:0%; background:#C9A86A; }}
-  .live {{ font-variant-numeric:tabular-nums; font-weight:700; min-width:130px; text-align:right; }}
+  .prog-fill {{ height:100%; width:0%; background:#FFFFFF; border-radius:4px; }}
+  .live {{ font-variant-numeric:tabular-nums; font-weight:800; min-width:130px; text-align:right; color:#2DD4BF; font-size:16px; }}
   @media (max-width:640px) {{
     .wrap {{ padding:28px 14px 48px; }}
     h1 {{ font-size:36px; }}
@@ -404,9 +410,15 @@ function openActivity(id) {{
   cur=byId[id]; prog=0; playing=false;
   document.getElementById('modal').style.display='block';
   document.getElementById('mTitle').textContent=cur.name;
+  const row=(lab,val,cls)=>'<div class="stat-row"><span class="stat-lab">'+lab+'</span><span class="stat-val '+cls+'">'+val+'</span></div>';
   document.getElementById('mMeta').innerHTML =
-    fmtDate(cur.date)+' · '+cur.km.toFixed(2)+' km · '+fmtDur(cur.dur)+' · '+fmtPace(cur.pace)
-    +' · ↑ '+cur.elev+' m'+(cur.hr?' · ♥ '+cur.hr+' bpm':'')+' · '+cur.cal+' kcal';
+    row('Date', fmtDate(cur.date), 'v-date')
+    + row('Distance', cur.km.toFixed(2)+' km', 'v-dist')
+    + row('Duration', fmtDur(cur.dur), 'v-dur')
+    + row('Pace', fmtPace(cur.pace), 'v-pace')
+    + row('Elevation', '↑ '+cur.elev+' m', 'v-elev')
+    + row('Heart Rate', cur.hr? '♥ '+cur.hr+' bpm' : '—', 'v-hr')
+    + row('Calories', cur.cal+' kcal', 'v-cal');
   document.getElementById('playBtn').textContent='▶ Replay';
   document.getElementById('progFill').style.width='0%';
   document.getElementById('liveStats').textContent='0.0 km';
@@ -414,7 +426,7 @@ function openActivity(id) {{
   document.getElementById('map').style.display = useLeaflet ? 'block' : 'none';
   document.getElementById('mapCanvas').style.display = useLeaflet ? 'none' : 'block';
   if (useLeaflet) {{
-    if (!map) {{ map=L.map('map'); L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{{z}}/{{y}}/{{x}}',{{attribution:'Esri, HERE, Garmin, © OpenStreetMap contributors',maxZoom:16}}).addTo(map); L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{{z}}/{{y}}/{{x}}',{{maxZoom:16}}).addTo(map); }}
+    if (!map) {{ map=L.map('map'); L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{{z}}/{{y}}/{{x}}',{{attribution:'Esri, Maxar, Earthstar Geographics',maxZoom:18}}).addTo(map); L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{{z}}/{{y}}/{{x}}',{{maxZoom:18}}).addTo(map); }}
     if (trail) {{ map.removeLayer(trail); trail=null; }}
     if (marker) {{ map.removeLayer(marker); marker=null; }}
     if (window._full) {{ map.removeLayer(window._full); }}
