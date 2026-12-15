@@ -566,7 +566,6 @@ function togglePlay() {{
     if (useLeaflet) {{
       const route=cur.route, idx=Math.min(route.length-1, Math.floor(prog*(route.length-1)));
       marker.setLatLng([route[idx][0],route[idx][1]]);
-      if (!map.getBounds().pad(-0.25).contains([route[idx][0],route[idx][1]])) map.panTo([route[idx][0],route[idx][1]],{{animate:false}});
     }} else drawScene();
     document.getElementById('progFill').style.width=(prog*100)+'%';
     document.getElementById('liveStats').textContent=(cur.km*prog).toFixed(1)+' / '+cur.km.toFixed(1)+' km · '+fmtPace(cur.pace);
