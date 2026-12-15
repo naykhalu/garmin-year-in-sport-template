@@ -487,7 +487,7 @@ function routeColors(route) {{
 let prevView='main'; const savedScroll={{main:0,list:0,poster:0}};
 function curView() {{ return document.getElementById('posterView').style.display==='block' ? 'poster' : (document.getElementById('listSection').style.display==='block' ? 'list' : 'main'); }}
 function openActivity(id) {{
-  cur=byId[id]; prog=0; playing=false;
+  stopAnim(); cur=byId[id]; prog=0; playing=false;
   savedScroll[curView()]=window.scrollY;
   prevView = document.getElementById('posterView').style.display==='block' ? 'poster' : (document.getElementById('listSection').style.display==='block' ? 'list' : 'main');
   document.getElementById('mainView').style.display='none';
@@ -526,7 +526,7 @@ function openActivity(id) {{
     const lastP=cur.route[cur.route.length-1];
     segs.push(L.marker([lastP[0],lastP[1]],{{icon:pin('pin-end','■')}}));
     window._routeGroup=L.layerGroup(segs).addTo(map);
-    marker=L.circleMarker([cur.route[0][0],cur.route[0][1]],{{radius:8,color:'#fff',weight:2,fillColor:'#1a73e8',fillOpacity:1}}).addTo(map);
+    marker=L.circleMarker([cur.route[0][0],cur.route[0][1]],{{radius:11,color:'#fff',weight:2,fillColor:'#1a73e8',fillOpacity:1}}).addTo(map);
     setTimeout(()=>{{ map.invalidateSize(); }},60);
   }} else requestAnimationFrame(drawScene);
 }}
@@ -562,16 +562,17 @@ function togglePlay() {{
     if (!playing) return;
     const now=performance.now();
     prog += (now-last)/DURATION; last=now;
-    if (prog>=1) {{ prog=1; playing=false; document.getElementById('playBtn').textContent='↻ Replay again'; }}
+    if (prog>=1) {{ prog=1; stopAnim(); document.getElementById('playBtn').textContent='↻ Replay again'; }}
     if (useLeaflet) {{
       const route=cur.route, idx=Math.min(route.length-1, Math.floor(prog*(route.length-1)));
       marker.setLatLng([route[idx][0],route[idx][1]]);
-      if (!map.getBounds().contains([route[idx][0],route[idx][1]])) map.panTo([route[idx][0],route[idx][1]]);
+      if (!map.getBounds().pad(-0.25).contains([route[idx][0],route[idx][1]])) map.panTo([route[idx][0],route[idx][1]],{{animate:false}});
     }} else drawScene();
     document.getElementById('progFill').style.width=(prog*100)+'%';
     document.getElementById('liveStats').textContent=(cur.km*prog).toFixed(1)+' / '+cur.km.toFixed(1)+' km · '+fmtPace(cur.pace);
     
   }}
+  if (anim) clearInterval(anim);
   anim=setInterval(step,50);
 }}
 window.addEventListener('resize', ()=>{{ if(document.getElementById('modal').style.display==='block') drawScene(); }});
