@@ -157,7 +157,7 @@ html = f"""<!DOCTYPE html>
 <title>{DISPLAY_NAME} — {YEAR} Year in Sport</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script>if(!window.L){{document.write('<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"><\/script>');}}</script>
+<script>if(!window.L){{document.write('<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"><\\/script>');}}</script>
 <style>
   * {{ margin:0; padding:0; box-sizing:border-box; }}
   body {{ font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; background:#0B1020; color:#f5f5f7; }}
