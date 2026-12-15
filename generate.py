@@ -11,6 +11,7 @@ Usage:
     python3 generate.py    # writes index.html
 """
 import json, collections, datetime, os, sys, urllib.request, urllib.error
+from concurrent.futures import ThreadPoolExecutor
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 
@@ -18,7 +19,7 @@ def load_env():
     env = dict(os.environ)
     path = os.path.join(BASE, '.env')
     if os.path.exists(path):
-        for line in open(path):
+        for line in open(path, encoding='utf-8-sig'):
             line = line.strip()
             if line and not line.startswith('#') and '=' in line:
                 k, v = line.split('=', 1)
@@ -28,14 +29,22 @@ def load_env():
 ENV = load_env()
 API_KEY = ENV.get('GARMIN_PERSONAL_API_KEY', '')
 DISPLAY_NAME = ENV.get('DISPLAY_NAME', 'Your Name')
-YEAR = int(ENV.get('YEAR', datetime.date.today().year))
+YEAR = int((ENV.get('YEAR') or '').strip() or datetime.date.today().year)
 BASE_URL = ENV.get('GARMIN_BASE_URL', 'https://personal.connectapi.garmin.com').rstrip('/')
 if not API_KEY:
     sys.exit('Set GARMIN_PERSONAL_API_KEY in .env (see .env.example).')
 
 def http_json(url, method='GET', headers=None):
     req = urllib.request.Request(url, method=method, headers=headers or {}, data=b'' if method == 'POST' else None)
-    with urllib.request.urlopen(req, timeout=60) as resp:
+    try:
+        resp_ctx = urllib.request.urlopen(req, timeout=60)
+    except urllib.error.HTTPError as e:
+        hint = {401: 'check your API key', 403: 'check your API key',
+                429: 'Garmin rate limit — wait a while and re-run'}.get(e.code, 'try again later')
+        sys.exit(f'Garmin API error {e.code}: {hint}.')
+    except urllib.error.URLError as e:
+        sys.exit(f'Could not reach Garmin ({e.reason}). Check your connection and re-run.')
+    with resp_ctx as resp:
         body = resp.read().decode('utf-8', 'replace')
         try:
             return json.loads(body)
@@ -66,7 +75,7 @@ while True:
         break
 
 cache_path = os.path.join(BASE, 'polylines.json')
-polylines = json.load(open(cache_path)) if os.path.exists(cache_path) else {}
+polylines = json.load(open(cache_path, encoding='utf-8')) if os.path.exists(cache_path) else {}
 
 def route_for(aid):
     if str(aid) in polylines:
@@ -78,10 +87,25 @@ def route_for(aid):
         if len(pts) > 160:
             step = len(pts) / 160
             pts = [pts[int(i * step)] for i in range(160)]
-    except Exception:
-        pts = []
+    except (Exception, SystemExit):
+        return []  # transient failure: don't cache, retry on next run
     polylines[str(aid)] = pts
     return pts
+
+# Prefetch missing route polylines in parallel (first run only; cached after).
+_want = []
+for a in raw_acts:
+    typ = (a.get('activityType') or {}).get('typeKey') or a.get('activityType', '')
+    date = (a.get('startTimeLocal') or '')[:10]
+    if typ in RUN_TYPES and date.startswith(str(YEAR)) and str(a.get('activityId')) not in polylines:
+        _want.append(a.get('activityId'))
+if _want:
+    print(f'Fetching {len(_want)} route maps (first run only, cached after)...')
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for i, _ in enumerate(pool.map(route_for, _want), 1):
+            if i % 25 == 0 or i == len(_want):
+                print(f'  {i}/{len(_want)} routes')
+    json.dump(polylines, open(cache_path, 'w'))
 
 acts = []
 for a in raw_acts:
@@ -101,7 +125,7 @@ for a in raw_acts:
         'route': route_for(a.get('activityId')),
     })
 acts.sort(key=lambda a: a['date'])
-json.dump(polylines, open(cache_path, 'w'))
+json.dump(polylines, open(cache_path, 'w', encoding='utf-8'))
 if not acts:
     sys.exit(f'No running activities found for {YEAR}.')
 print(f'{len(acts)} runs in {YEAR}')
@@ -130,7 +154,10 @@ for a, b in zip(ws, ws[1:]):
     cur = cur + 1 if (b - a).days == 7 else 1
     best = max(best, cur)
 longest = max(acts, key=lambda a: a['km'])
-fast = min([a for a in acts if a['km'] >= 5 and a['pace']], key=lambda a: a['pace'])
+fast_candidates = [a for a in acts if a['km'] >= 5 and a['pace']]
+fast = min(fast_candidates, key=lambda a: a['pace']) if fast_candidates else None
+fast_card = (f'<div class="card"><div class="num">{pace_str(fast["pace"])} /km</div>'
+             f'<div class="lab">Fastest run over 5 km — {fast["km"]} km on {fast["date"]}</div></div>') if fast else ''
 big_month = max(months, key=lambda m: m['km'])
 wkm = collections.Counter()
 for a in acts:
