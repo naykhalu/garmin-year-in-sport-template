@@ -74,7 +74,7 @@ while True:
     if len(items) < 100:
         break
 
-cache_path = os.path.join(BASE, 'polylines.json')
+cache_path = os.path.join(BASE, 'polylines_speed.json')
 polylines = json.load(open(cache_path, encoding='utf-8')) if os.path.exists(cache_path) else {}
 
 def route_for(aid):
@@ -82,11 +82,22 @@ def route_for(aid):
         return polylines[str(aid)]
     try:
         detail = http_json(f'{BASE_URL}/activity-service/activity/{aid}/details', headers=AUTH)
-        pts = ((detail.get('geoPolylineDTO') or {}).get('polyline') or [])
-        pts = [[round(p['lat'], 5), round(p['lon'], 5)] for p in pts if p.get('lat') and p.get('lon')]
-        if len(pts) > 160:
-            step = len(pts) / 160
-            pts = [pts[int(i * step)] for i in range(160)]
+        desc = {d.get('key'): d.get('metricsIndex') for d in detail.get('metricDescriptors') or []}
+        pts = []
+        if {'directLatitude','directLongitude'} <= set(desc):
+            li, lo = desc['directLatitude'], desc['directLongitude']
+            si = desc.get('directSpeed')
+            for row in detail.get('activityDetailMetrics') or []:
+                v = row.get('metrics') or []
+                if len(v) > max(li, lo) and v[li] and v[lo]:
+                    spd = v[si] if si is not None and len(v) > si and v[si] else 0
+                    pts.append([round(v[li], 5), round(v[lo], 5), round(spd, 2)])
+        if not pts:  # fallback: plain polyline, no speed
+            raw = ((detail.get('geoPolylineDTO') or {}).get('polyline') or [])
+            pts = [[round(p['lat'], 5), round(p['lon'], 5), 0] for p in raw if p.get('lat') and p.get('lon')]
+        if len(pts) > 220:
+            step = len(pts) / 220
+            pts = [pts[int(i * step)] for i in range(220)]
     except (Exception, SystemExit):
         return []  # transient failure: don't cache, retry on next run
     polylines[str(aid)] = pts
@@ -154,16 +165,15 @@ for a, b in zip(ws, ws[1:]):
     cur = cur + 1 if (b - a).days == 7 else 1
     best = max(best, cur)
 longest = max(acts, key=lambda a: a['km'])
-fast_candidates = [a for a in acts if a['km'] >= 5 and a['pace']]
-fast = min(fast_candidates, key=lambda a: a['pace']) if fast_candidates else None
-fast_card = (f'<div class="card"><div class="num">{fast["pace"]//60}:{fast["pace"]%60:02d} /km</div>'
-             f'<div class="lab">Fastest run over 5 km — {fast["km"]} km on {fast["date"]}</div></div>') if fast else ''
+_fast_pool = [a for a in acts if a['km'] >= 5 and a['pace']] or [a for a in acts if a['pace']] or acts
+fast = min(_fast_pool, key=lambda a: a['pace'] or 10**9)
 big_month = max(months, key=lambda m: m['km'])
 wkm = collections.Counter()
 for a in acts:
     d = datetime.date.fromisoformat(a['date'])
     wkm[d - datetime.timedelta(days=d.weekday())] += a['km']
 big_week_start, big_week_km = max(wkm.items(), key=lambda kv: kv[1])
+big_week_end = big_week_start + datetime.timedelta(days=6)
 
 def pace_str(s):
     return f"{s//60}:{s%60:02d}" if s else '—'
@@ -175,7 +185,6 @@ bars = ''.join(
     f'<div class="bar-val">{round(m["km"])}</div><div class="bar" style="height:{m["h"]}%"></div>'
     f'<div class="bar-lab">{m["label"]}</div></div>' for m in months)
 
-TODAY = datetime.date.today().isoformat()
 html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -207,7 +216,7 @@ html = f"""<!DOCTYPE html>
   .bars {{ display:flex; align-items:flex-end; gap:8px; height:180px; }}
   .bar-col {{ flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; cursor:pointer; }}
   .bar-col:hover .bar {{ background:#E3C98F; }}
-  .bar {{ width:100%; max-width:44px; background:linear-gradient(180deg,#2DD4BF,#C9A86A); border-radius:6px 6px 0 0; }}
+  .bar {{ width:100%; max-width:44px; background:linear-gradient(180deg,#22D3EE,#2563EB); border-radius:6px 6px 0 0; }}
   .bar-val {{ font-size:11px; color:#9FB0C9; margin-bottom:6px; }}
   .bar-lab {{ font-size:12px; color:#9FB0C9; margin-top:8px; }}
   .hl {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:16px; }}
@@ -223,22 +232,34 @@ html = f"""<!DOCTYPE html>
   .act .meta {{ color:#9FB0C9; font-size:13px; margin-top:4px; line-height:1.55; }}
   .act .dist {{ margin-left:auto; text-align:right; flex-shrink:0; }}
   .act .dist .n {{ font-size:24px; font-weight:800; color:#C9A86A; }}
-  #modal {{ display:none; position:fixed; inset:0; background:rgba(0,0,0,.88); z-index:50; }}
-  #modalBox {{ max-width:860px; margin:4vh auto; background:#0F1830; border-radius:18px; overflow:hidden; width:94%; }}
+  #modal {{ display:none; }}
+  #modalBox {{ max-width:860px; margin:24px auto 48px; background:#0F1830; border-radius:18px; overflow:hidden; width:94%; }}
   #map {{ width:100%; height:56vh; background:#0D1526; }}
   #mapCanvas {{ width:100%; height:56vh; display:block; background:#0D1526; }}
   .modal-body {{ padding:20px 24px 24px; }}
+  .legend {{ display:flex; align-items:center; gap:12px; justify-content:center; padding:10px 16px 0; color:#9FB0C9; font-size:13px; font-weight:600; }}
+  .legend-bar {{ flex:0 1 260px; height:10px; border-radius:5px; background:linear-gradient(90deg,#08306B,#2171B5,#41B6C4,#41AB5D,#FEC44F,#FE9929,#D7301F); }}
+  .pin {{ width:30px; height:30px; border-radius:50% 50% 50% 0; transform:rotate(-45deg); display:flex; align-items:center; justify-content:center; border:2px solid #fff; box-shadow:0 2px 6px rgba(0,0,0,.45); }}
+  .pin span {{ transform:rotate(45deg); color:#fff; font-size:13px; font-weight:800; line-height:1; }}
+  .pin-start {{ background:#34A853; }} .pin-end {{ background:#EA4335; }}
+  .poster-month {{ margin:28px 0 12px; font-size:20px; font-weight:800; color:#E8EEF7; }}
+  .poster-grid {{ display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:14px; }}
+  .poster-card {{ background:#0F1830; border:1px solid #1E2C47; border-radius:14px; padding:10px; cursor:pointer; }}
+  .poster-card canvas {{ width:100%; height:110px; display:block; border-radius:8px; }}
+  .poster-meta {{ margin-top:8px; font-size:12px; color:#9FB0C9; line-height:1.5; }}
+  .poster-meta b {{ color:#E8EEF7; font-size:13px; }}
+  .back-btn {{ background:#16233C; color:#E8EEF7; border:1px solid #2A3C5F; border-radius:10px; padding:8px 16px; font-size:14px; font-weight:700; cursor:pointer; margin-bottom:14px; }}
   .modal-title {{ font-size:24px; font-weight:800; color:#FFFFFF; letter-spacing:.2px; }}
-  .modal-meta {{ margin:14px 0 18px; display:grid; grid-template-columns:1fr 1fr; gap:8px 28px; }}
+  .modal-meta {{ margin:14px 0 18px; display:grid; grid-template-columns:1fr; gap:8px 28px; }}
   .stat-row {{ display:flex; justify-content:space-between; align-items:baseline; border-bottom:1px solid #1E2C47; padding:6px 0; }}
   .stat-lab {{ color:#7E8FAD; font-size:12px; font-weight:700; letter-spacing:1.2px; text-transform:uppercase; }}
   .stat-val {{ font-size:16px; font-weight:700; font-variant-numeric:tabular-nums; }}
   .v-date {{ color:#E8EEF7; }} .v-dist {{ color:#2DD4BF; }} .v-dur {{ color:#C9A86A; }}
   .v-pace {{ color:#7DD3FC; }} .v-elev {{ color:#A3E635; }} .v-hr {{ color:#FB7185; }} .v-cal {{ color:#FBBF24; }}
   @media (max-width:640px) {{ .modal-meta {{ grid-template-columns:1fr; }} }}
-  .controls {{ display:flex; gap:12px; align-items:center; }}
+  .controls {{ display:flex; gap:12px; align-items:center; margin:16px 0 4px; }}
   .play-btn {{ background:#C9A86A; color:#fff; border:none; border-radius:12px; padding:12px 26px; font-size:16px; font-weight:700; cursor:pointer; }}
-  .prog {{ flex:1; height:8px; background:#22304D; border-radius:4px; overflow:hidden; }}
+  .prog {{ flex:1; height:14px; background:#22304D; border-radius:7px; overflow:hidden; cursor:pointer; touch-action:none; }}
   .prog-fill {{ height:100%; width:0%; background:#FFFFFF; border-radius:4px; }}
   .live {{ font-variant-numeric:tabular-nums; font-weight:800; min-width:130px; text-align:right; color:#2DD4BF; font-size:16px; }}
   @media (max-width:640px) {{
@@ -247,7 +268,7 @@ html = f"""<!DOCTYPE html>
     .sub {{ font-size:15px; margin-bottom:24px; }}
     .hero {{ padding:24px; }}
     .hero .big {{ font-size:52px; }}
-    .grid {{ grid-template-columns:1fr 1fr; gap:10px; }}
+    .grid {{ grid-template-columns:1fr; gap:10px; }}
     .card {{ padding:16px; }}
     .card .num {{ font-size:26px; }}
     .chart {{ padding:16px 10px; }}
@@ -268,14 +289,14 @@ html = f"""<!DOCTYPE html>
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="wrap" id="mainView">
   <div class="kicker">{YEAR} Year in Sport</div>
   <h1>{DISPLAY_NAME}</h1>
-  <div class="sub">Running recap · Jan 1 – Dec 31, {YEAR}</div>
+  <div class="sub">Running recap · {YEAR}</div>
 
-  <div class="hero">
+  <div class="hero clickable" onclick="showPoster()" title="Tap to view all runs poster">
     <div class="big">{tot_km:,.0f} km</div>
-    <div class="label">total running distance in {YEAR}</div>
+    <div class="label">total running distance in {YEAR}</div><div class="hint">Tap to view all runs poster →</div>
   </div>
 
   <div class="grid">
@@ -292,40 +313,44 @@ html = f"""<!DOCTYPE html>
 
   <div id="listSection">
     <div class="list-head"><h2 id="listTitle" style="margin:0"></h2>
-    <button class="close-btn" onclick="hideList()">Close ✕</button></div>
+    <button class="close-btn" onclick="hideList()">← Back</button></div>
     <div id="actList"></div>
   </div>
 
   <h2>Highlights</h2>
   <div class="hl">
-    <div class="card"><div class="num">{longest['km']} km</div><div class="lab">Longest run — {longest['date']}</div></div>
-    {fast_card}
-    <div class="card"><div class="num">{round(big_week_km,1)} km</div><div class="lab">Biggest week — week of {big_week_start.isoformat()}</div></div>
-    <div class="card"><div class="num">{big_month['km']} km</div><div class="lab">Biggest month — {big_month['label']} {YEAR} ({big_month['runs']} runs)</div></div>
-    <div class="card"><div class="num">{sum(1 for a in acts if a['km']>=10)}</div><div class="lab">runs of 10 km or more</div></div>
-    <div class="card"><div class="num">{sum(1 for a in acts if a['km']>=21.1)}</div><div class="lab">half-marathon-distance runs (21.1 km+)</div></div>
+    <div class="card clickable" onclick="openActivity({longest['id']})"><div class="num">{longest['km']} km</div><div class="lab">Longest run — {longest['date']}</div><div class="hint">Tap to view →</div></div>
+    <div class="card clickable" onclick="openActivity({fast['id']})"><div class="num">{pace_str(fast['pace'])} /km</div><div class="lab">Fastest run over 5 km — {fast['km']} km on {fast['date']}</div><div class="hint">Tap to view →</div></div>
+    <div class="card clickable" onclick="showWeek()"><div class="num">{round(big_week_km,1)} km</div><div class="lab">Biggest week — week of {big_week_start.isoformat()}</div></div>
+    <div class="card clickable" onclick="showMonth('{big_month['key']}','{big_month['label']} {YEAR}')"><div class="num">{big_month['km']} km</div><div class="lab">Biggest month — {big_month['label']} {YEAR} ({big_month['runs']} runs)</div></div>
+    <div class="card clickable" onclick="showMinKm(10)"><div class="num">{sum(1 for a in acts if a['km']>=10)}</div><div class="lab">runs of 10 km or more</div></div>
+    <div class="card clickable" onclick="showMinKm(21.1)"><div class="num">{sum(1 for a in acts if a['km']>=21.1)}</div><div class="lab">half-marathon-distance runs (21.1 km+)</div></div>
   </div>
 
-  <div class="foot">Generated {TODAY}. Includes road, track, and treadmill runs recorded on Garmin.
-  Tap Runs or any month to browse activities; tap an activity to replay its route. Generated with garmin-year-in-sport-template.</div>
+  <div class="foot">Includes road, track, and treadmill runs recorded on Garmin.
+  Tap Runs or any month to browse activities; tap an activity to replay its route. Generated by တာရာပွကြီး.</div>
 </div>
 
-<div id="modal" onclick="if(event.target===this)closeModal()">
+<div id="modal">
   <div id="modalBox">
     <div id="map"></div><canvas id="mapCanvas" style="display:none"></canvas>
+    <div class="legend"><span>Slower</span><div class="legend-bar"></div><span>Faster</span></div>
     <div class="modal-body">
+      <button class="back-btn" onclick="closeModal()">← Back</button>
       <div class="modal-title" id="mTitle"></div>
-      <div class="modal-meta" id="mMeta"></div>
       <div class="controls">
-        <button class="play-btn" id="playBtn" onclick="togglePlay()">▶ Replay</button>
-        <div class="prog"><div class="prog-fill" id="progFill"></div></div>
+        <button class="play-btn" id="playBtn" onclick="togglePlay()">▶ Play</button>
+        <div class="prog" id="progBar"><div class="prog-fill" id="progFill"></div></div>
         <div class="live" id="liveStats">0.0 km</div>
       </div>
+      <div class="modal-meta" id="mMeta"></div>
     </div>
   </div>
 </div>
 
+<div id="posterView" class="wrap" style="display:none"></div>
 <script>
+const YEAR_JS = '{YEAR}';
 const DATA = {DATA};
 const byId = {{}}; DATA.acts.forEach(a => byId[a.id] = a);
 function fmtDur(s) {{ const h=Math.floor(s/3600), m=Math.round(s%3600/60); return h? h+'h '+String(m).padStart(2,'0')+'m' : m+' min'; }}
@@ -362,14 +387,56 @@ function renderList(title, list) {{
     el.appendChild(d);
     drawThumb(d.querySelector('canvas'), a.route);
   }});
-  const sec=document.getElementById('listSection'); sec.style.display='block';
-  sec.scrollIntoView({{behavior:'smooth'}});
+  const sec=document.getElementById('listSection');
+  savedScroll[curView()]=window.scrollY;
+  document.getElementById('mainView').style.display='none';
+  document.getElementById('modal').style.display='none';
+  sec.style.display='block';
+  // move list page out of main wrapper visually by appending to body once
+  if (sec.parentNode.id==='mainView') document.body.appendChild(sec);
+  sec.className='wrap'; sec.style.marginTop='0';
+  window.scrollTo(0,0);
 }}
-function showAll() {{ renderList('All Runs — {YEAR}', DATA.acts); }}
+function showPoster() {{
+  savedScroll[curView()]=window.scrollY;
+  document.getElementById('mainView').style.display='none';
+  document.getElementById('listSection').style.display='none';
+  document.getElementById('modal').style.display='none';
+  const pv=document.getElementById('posterView');
+  if (!pv.dataset.built) {{
+    let html='<button class="back-btn" onclick="hidePoster()">← Back</button>'
+      +'<h2 style="margin:6px 0 4px">All Runs Poster — '+YEAR_JS+'</h2>'
+      +'<div class="sub">'+DATA.acts.length+' runs · tap any route to open</div>';
+    const names=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    for (let m=1;m<=12;m++) {{
+      const key=YEAR_JS+'-'+String(m).padStart(2,'0');
+      const sel=DATA.acts.filter(a=>a.date.startsWith(key));
+      if (!sel.length) continue;
+      const km=sel.reduce((t,a)=>t+a.km,0).toFixed(1);
+      html+='<div class="poster-month">'+names[m-1]+' '+YEAR_JS+' · '+sel.length+' runs · '+km+' km</div><div class="poster-grid">';
+      sel.forEach(a=>{{
+        html+='<div class="poster-card" onclick="openActivity('+a.id+')"><canvas width="300" height="220" data-act="'+a.id+'"></canvas>'
+          +'<div class="poster-meta"><b>'+a.km.toFixed(2)+' km</b> · '+fmtPace(a.pace)+'<br>'+fmtDate(a.date)+'</div></div>';
+      }});
+      html+='</div>';
+    }}
+    pv.innerHTML=html; pv.dataset.built='1';
+    pv.querySelectorAll('canvas').forEach(cv=>{{ const a=byId[cv.dataset.act]; drawThumb(cv, a?a.route:[]); }});
+  }}
+  pv.style.display='block'; window.scrollTo(0,0);
+}}
+function hidePoster() {{ document.getElementById('posterView').style.display='none';
+  document.getElementById('mainView').style.display='block'; window.scrollTo(0,savedScroll.main); }}
+function showAll() {{ renderList('All Runs — '+YEAR_JS, DATA.acts); }}
+function showWeek() {{ renderList('Biggest week — {big_week_start.isoformat()} to {big_week_end.isoformat()}',
+  DATA.acts.filter(a=>a.date>='{big_week_start.isoformat()}' && a.date<='{big_week_end.isoformat()}')); }}
+function showMinKm(min) {{ renderList(min>=21.1 ? 'Half-marathon-distance runs (21.1 km+)' : 'Runs of 10 km or more',
+  DATA.acts.filter(a=>a.km>=min)); }}
 function showMonth(key, label) {{ renderList(label, DATA.acts.filter(a=>a.date.startsWith(key))); }}
-function hideList() {{ document.getElementById('listSection').style.display='none'; }}
+function hideList() {{ document.getElementById('listSection').style.display='none';
+  document.getElementById('mainView').style.display='block'; window.scrollTo(0,savedScroll.main); }}
 
-let cur=null, prog=0, playing=false, anim=null, map=null, marker=null, trail=null, useLeaflet=false;
+let cur=null, prog=0, playing=false, anim=null, map=null, marker=null, trail=null, trailCase=null, useLeaflet=false;
 function project(route, W, H, zoom, focus) {{
   const lats=route.map(p=>p[0]), lons=route.map(p=>p[1]);
   const minLa=Math.min(...lats), maxLa=Math.max(...lats), minLo=Math.min(...lons), maxLo=Math.max(...lons);
@@ -406,8 +473,27 @@ function drawScene() {{
   ctx.fillStyle='#C9A86A'; ctx.strokeStyle='#fff'; ctx.lineWidth=3;
   ctx.beginPath(); ctx.arc(m0[0],m0[1],10,0,7); ctx.fill(); ctx.stroke();
 }}
+function speedColor(t) {{
+  const stops=[[8,48,107],[33,113,181],[65,182,196],[65,171,93],[254,196,79],[254,153,41],[215,48,31]];
+  t=Math.max(0,Math.min(1,t)); const x=t*(stops.length-1), i=Math.min(stops.length-2,Math.floor(x)), f=x-i;
+  const c=stops[i].map((v,j)=>Math.round(v+(stops[i+1][j]-v)*f));
+  return 'rgb('+c.join(',')+')';
+}}
+function routeColors(route) {{
+  const sp=route.map(p=>p[2]||0).filter(v=>v>0).sort((a,b)=>a-b);
+  const lo=sp[Math.floor(sp.length*0.1)]||0, hi=sp[Math.floor(sp.length*0.9)]||1;
+  return route.map(p=>speedColor(hi>lo? ((p[2]||0)-lo)/(hi-lo) : 0.5));
+}}
+let prevView='main'; const savedScroll={{main:0,list:0,poster:0}};
+function curView() {{ return document.getElementById('posterView').style.display==='block' ? 'poster' : (document.getElementById('listSection').style.display==='block' ? 'list' : 'main'); }}
 function openActivity(id) {{
   cur=byId[id]; prog=0; playing=false;
+  savedScroll[curView()]=window.scrollY;
+  prevView = document.getElementById('posterView').style.display==='block' ? 'poster' : (document.getElementById('listSection').style.display==='block' ? 'list' : 'main');
+  document.getElementById('mainView').style.display='none';
+  document.getElementById('listSection').style.display='none';
+  document.getElementById('posterView').style.display='none';
+  window.scrollTo(0,0);
   document.getElementById('modal').style.display='block';
   document.getElementById('mTitle').textContent=cur.name;
   const row=(lab,val,cls)=>'<div class="stat-row"><span class="stat-lab">'+lab+'</span><span class="stat-val '+cls+'">'+val+'</span></div>';
@@ -419,45 +505,74 @@ function openActivity(id) {{
     + row('Elevation', '↑ '+cur.elev+' m', 'v-elev')
     + row('Heart Rate', cur.hr? '♥ '+cur.hr+' bpm' : '—', 'v-hr')
     + row('Calories', cur.cal+' kcal', 'v-cal');
-  document.getElementById('playBtn').textContent='▶ Replay';
+  document.getElementById('playBtn').textContent='▶ Play';
   document.getElementById('progFill').style.width='0%';
   document.getElementById('liveStats').textContent='0.0 km';
   useLeaflet = !!window.L && cur.route && cur.route.length>1;
   document.getElementById('map').style.display = useLeaflet ? 'block' : 'none';
   document.getElementById('mapCanvas').style.display = useLeaflet ? 'none' : 'block';
   if (useLeaflet) {{
-    if (!map) {{ map=L.map('map'); L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{{z}}/{{y}}/{{x}}',{{attribution:'Esri, Maxar, Earthstar Geographics',maxZoom:18}}).addTo(map); L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{{z}}/{{y}}/{{x}}',{{maxZoom:18}}).addTo(map); }}
-    if (trail) {{ map.removeLayer(trail); trail=null; }}
+    if (!map) {{ map=L.map('map'); L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{{z}}/{{y}}/{{x}}',{{attribution:'Esri, HERE, Garmin, © OpenStreetMap contributors',maxZoom:18}}).addTo(map); }}
+    if (window._routeGroup) {{ map.removeLayer(window._routeGroup); }}
     if (marker) {{ map.removeLayer(marker); marker=null; }}
-    if (window._full) {{ map.removeLayer(window._full); }}
-    window._full=L.polyline(cur.route,{{color:'#C9A86A',weight:3,opacity:.35}}).addTo(map);
-    trail=L.polyline([],{{color:'#C9A86A',weight:5}}).addTo(map);
-    marker=L.circleMarker(cur.route[0],{{radius:8,color:'#fff',weight:2,fillColor:'#C9A86A',fillOpacity:1}}).addTo(map);
-    setTimeout(()=>{{ map.invalidateSize(); map.fitBounds(L.latLngBounds(cur.route),{{padding:[30,30]}}); }},60);
+    map.invalidateSize();
+    map.fitBounds(L.latLngBounds(cur.route.map(p=>[p[0],p[1]])),{{padding:[30,30]}});
+    const cols=routeColors(cur.route), segs=[];
+    segs.push(L.polyline(cur.route.map(p=>[p[0],p[1]]),{{color:'#202124',weight:7,opacity:.55}}));
+    for (let i=1;i<cur.route.length;i++)
+      segs.push(L.polyline([[cur.route[i-1][0],cur.route[i-1][1]],[cur.route[i][0],cur.route[i][1]]],{{color:cols[i],weight:5,opacity:1}}));
+    const pin=(cls,txt)=>L.divIcon({{className:'',html:'<div class="pin '+cls+'"><span>'+txt+'</span></div>',iconSize:[30,30],iconAnchor:[15,28]}});
+    segs.push(L.marker([cur.route[0][0],cur.route[0][1]],{{icon:pin('pin-start','▶')}}));
+    const lastP=cur.route[cur.route.length-1];
+    segs.push(L.marker([lastP[0],lastP[1]],{{icon:pin('pin-end','■')}}));
+    window._routeGroup=L.layerGroup(segs).addTo(map);
+    marker=L.circleMarker([cur.route[0][0],cur.route[0][1]],{{radius:8,color:'#fff',weight:2,fillColor:'#1a73e8',fillOpacity:1}}).addTo(map);
+    setTimeout(()=>{{ map.invalidateSize(); }},60);
   }} else requestAnimationFrame(drawScene);
 }}
-function closeModal() {{ stopAnim(); document.getElementById('modal').style.display='none'; }}
-function stopAnim() {{ playing=false; if (anim) cancelAnimationFrame(anim); }}
+function closeModal() {{ stopAnim(); document.getElementById('modal').style.display='none';
+  if (prevView==='poster') document.getElementById('posterView').style.display='block';
+  else if (prevView==='list') document.getElementById('listSection').style.display='block';
+  else document.getElementById('mainView').style.display='block';
+  window.scrollTo(0,savedScroll[prevView]||0); }}
+function stopAnim() {{ playing=false; if (anim) {{ clearInterval(anim); anim=null; }} }}
+function seekTo(frac) {{
+  if (!cur || !cur.route || cur.route.length<2) return;
+  prog=Math.max(0,Math.min(1,frac));
+  const route=cur.route, idx=Math.min(route.length-1, Math.floor(prog*(route.length-1)));
+  if (useLeaflet && marker) marker.setLatLng([route[idx][0],route[idx][1]]);
+  else if (!useLeaflet) drawScene();
+  document.getElementById('progFill').style.width=(prog*100)+'%';
+  document.getElementById('liveStats').textContent=(cur.km*prog).toFixed(1)+' / '+cur.km.toFixed(1)+' km · '+fmtPace(cur.pace);
+}}
+(function() {{
+  const bar=document.getElementById('progBar'); let dragging=false;
+  const frac=e=>{{ const r=bar.getBoundingClientRect(); return (e.clientX-r.left)/r.width; }};
+  bar.addEventListener('pointerdown',e=>{{ dragging=true; bar.setPointerCapture(e.pointerId); seekTo(frac(e)); }});
+  bar.addEventListener('pointermove',e=>{{ if (dragging) seekTo(frac(e)); }});
+  bar.addEventListener('pointerup',()=>{{ dragging=false; }});
+}})();
 function togglePlay() {{
   if (!cur.route || cur.route.length<2) return;
   if (playing) {{ stopAnim(); document.getElementById('playBtn').textContent='▶ Resume'; return; }}
   if (prog>=1) prog=0;
   playing=true; document.getElementById('playBtn').textContent='⏸ Pause';
   const DURATION=12000; let last=performance.now();
-  function step(now) {{
+  function step() {{
     if (!playing) return;
+    const now=performance.now();
     prog += (now-last)/DURATION; last=now;
     if (prog>=1) {{ prog=1; playing=false; document.getElementById('playBtn').textContent='↻ Replay again'; }}
     if (useLeaflet) {{
       const route=cur.route, idx=Math.min(route.length-1, Math.floor(prog*(route.length-1)));
-      trail.setLatLngs(route.slice(0,idx+1)); marker.setLatLng(route[idx]);
-      if (!map.getBounds().contains(route[idx])) map.panTo(route[idx]);
+      marker.setLatLng([route[idx][0],route[idx][1]]);
+      if (!map.getBounds().contains([route[idx][0],route[idx][1]])) map.panTo([route[idx][0],route[idx][1]]);
     }} else drawScene();
     document.getElementById('progFill').style.width=(prog*100)+'%';
     document.getElementById('liveStats').textContent=(cur.km*prog).toFixed(1)+' / '+cur.km.toFixed(1)+' km · '+fmtPace(cur.pace);
-    if (playing) anim=requestAnimationFrame(step);
+    
   }}
-  anim=requestAnimationFrame(step);
+  anim=setInterval(step,50);
 }}
 window.addEventListener('resize', ()=>{{ if(document.getElementById('modal').style.display==='block') drawScene(); }});
 document.addEventListener('keydown', e=>{{ if(e.key==='Escape') closeModal(); }});
