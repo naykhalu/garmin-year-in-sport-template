@@ -286,6 +286,22 @@ html = f"""<!DOCTYPE html>
     .live {{ min-width:0; }}
   }}
 
+
+  .view-tabs {{ display:flex; gap:8px; margin:14px 0 18px; }}
+  .view-tab {{ flex:1; padding:10px; border-radius:10px; border:1px solid #2A3A5C; background:#101C33; color:#9FB0CC; font-size:15px; font-weight:700; cursor:pointer; }}
+  .view-tab.active {{ background:#C9A86A; color:#0D1526; border-color:#C9A86A; }}
+  #onePageView {{ background:#0A0A0A; min-height:100vh; padding:22px 18px 30px; box-sizing:border-box; }}
+  .op-head {{ display:flex; justify-content:space-between; color:#E8E4DA; font-size:12px; letter-spacing:2px; border-bottom:1px solid #E8E4DA; padding-bottom:10px; }}
+  .op-legend {{ display:flex; gap:14px; justify-content:center; flex-wrap:wrap; color:#E8E4DA; font-size:11px; letter-spacing:2px; margin:16px 0 8px; }}
+  .op-legend i {{ display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; }}
+  #shapeCanvas {{ width:100%; display:block; }}
+  .op-title {{ color:#F2EFE6; font-size:clamp(30px,7vw,64px); font-weight:900; letter-spacing:1px; text-align:center; margin:18px 0 10px; line-height:1.05; }}
+  .op-foot {{ color:#E8E4DA; font-size:13px; letter-spacing:2px; border-top:1px solid #E8E4DA; padding-top:12px; text-align:center; }}
+  .km-switch-wrap {{ display:flex; align-items:center; gap:10px; justify-content:flex-end; margin:0 0 12px; color:#E8E4DA; font-size:15px; font-weight:700; }}
+  .km-switch {{ width:52px; height:30px; border-radius:15px; border:none; background:#C9A86A; position:relative; cursor:pointer; padding:0; transition:background .2s; }}
+  .km-switch .knob {{ position:absolute; top:3px; left:25px; width:24px; height:24px; border-radius:50%; background:#0D1526; transition:left .2s; }}
+  .km-switch.off {{ background:#3A3A3A; }}
+  .km-switch.off .knob {{ left:3px; background:#E8E4DA; }}
 </style>
 </head>
 <body>
@@ -314,7 +330,7 @@ html = f"""<!DOCTYPE html>
   <div id="listSection">
     <div class="list-head"><h2 id="listTitle" style="margin:0"></h2>
     <button class="close-btn" onclick="hideList()">← Back</button></div>
-    <div id="actList"></div>
+    <div class="view-tabs" id="viewTabs" style="display:none"><button class="view-tab active">Detail</button><button class="view-tab" onclick="showOnePage()">One page</button></div><div id="actList"></div>
   </div>
 
   <h2>Highlights</h2>
@@ -346,6 +362,16 @@ html = f"""<!DOCTYPE html>
 </div>
 
 <div id="posterView" class="wrap" style="display:none"></div>
+<div id="onePageView" style="display:none">
+  <button class="back-btn" onclick="hideOnePage()">← Back</button>
+  <div class="view-tabs"><button class="view-tab" onclick="showAll()">Detail</button><button class="view-tab active">One page</button></div>
+  <div class="km-switch-wrap"><span>km</span><button class="km-switch" id="kmToggle" onclick="toggleKm()" aria-label="km on/off"><span class="knob"></span></button></div>
+  <div class="op-head"><span>{DISPLAY_NAME.upper()}</span><span>FIELD REPORT / {YEAR}</span></div>
+  <div class="op-legend" id="opLegend"></div>
+  <canvas id="shapeCanvas"></canvas>
+  <div class="op-title">THE SHAPE OF MY YEAR</div>
+  <div class="op-foot" id="opFoot"></div>
+</div>
 <script>
 const YEAR_JS = '{YEAR}';
 const DATA = {DATA};
@@ -371,6 +397,8 @@ function drawThumb(cv, route) {{
 }}
 
 function renderList(title, list) {{
+  document.getElementById('viewTabs').style.display='none';
+  document.getElementById('onePageView').style.display='none';
   document.getElementById('listTitle').textContent = title + ' (' + list.length + ')';
   const el = document.getElementById('actList'); el.innerHTML='';
   list.forEach(a => {{
@@ -424,7 +452,46 @@ function showPoster() {{
 }}
 function hidePoster() {{ document.getElementById('posterView').style.display='none';
   document.getElementById('mainView').style.display='block'; window.scrollTo(0,savedScroll.main); }}
-function showAll() {{ renderList('All Runs — '+YEAR_JS, DATA.acts); }}
+function showAll() {{ renderList('All Runs — '+YEAR_JS, DATA.acts); document.getElementById('viewTabs').style.display='flex'; }}
+const MONTH_COLORS=['#FF7A45','#FFD166','#8CE99A','#4ECDC4','#74C0FC','#B197FC','#F783AC','#FFA94D','#A9E34B','#63E6BE','#66D9E8','#E599F7'];
+const MONTH_NAMES=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+function showOnePage() {{
+  savedScroll[curView()]=window.scrollY;
+  document.getElementById('mainView').style.display='none';
+  document.getElementById('listSection').style.display='none';
+  document.getElementById('posterView').style.display='none';
+  document.getElementById('modal').style.display='none';
+  const op=document.getElementById('onePageView'); op.style.display='block';
+  document.getElementById('opLegend').innerHTML=MONTH_NAMES.map((n,i)=>'<span><i style="background:'+MONTH_COLORS[i]+'"></i>'+n+'</span>').join('');
+  const routes=DATA.acts.filter(a=>a.route&&a.route.length>1);
+  const totKm=DATA.acts.reduce((t,a)=>t+a.km,0);
+  document.getElementById('opFoot').textContent=routes.length+' GPS ROUTES / '+totKm.toLocaleString('en-US',{{minimumFractionDigits:1,maximumFractionDigits:1}})+' KM / '+YEAR_JS;
+  const cv=document.getElementById('shapeCanvas');
+  const W=Math.min(op.clientWidth-36,980); const cols=W<560?8:12;
+  const cell=W/cols; const rows=Math.ceil(routes.length/cols);
+  const dpr=2; cv.width=W*dpr; cv.height=rows*cell*dpr; cv.style.height=(rows*cell)+'px';
+  const ctx=cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.fillStyle='#0A0A0A'; ctx.fillRect(0,0,W,rows*cell);
+  routes.forEach((a,i)=>{{
+    const cx=(i%cols)*cell, cy=Math.floor(i/cols)*cell, pad=cell*0.14;
+    const lats=a.route.map(p=>p[0]), lons=a.route.map(p=>p[1]);
+    const minLa=Math.min(...lats),maxLa=Math.max(...lats),minLo=Math.min(...lons),maxLo=Math.max(...lons);
+    const labelH=(window.showKm===false)?0:Math.max(13,cell*0.22);
+    const sc=Math.min((cell-2*pad)/Math.max(maxLo-minLo,1e-6),(cell-labelH-2*pad)/Math.max(maxLa-minLa,1e-6));
+    const ox=cx+(cell-(maxLo-minLo)*sc)/2, oy=cy+((cell-labelH)-(maxLa-minLa)*sc)/2;
+    ctx.strokeStyle=MONTH_COLORS[parseInt(a.date.slice(5,7))-1]; ctx.lineWidth=1.6; ctx.lineJoin='round'; ctx.beginPath();
+    a.route.forEach((p,j)=>{{ const x=ox+(p[1]-minLo)*sc, y=oy+(maxLa-p[0])*sc; j?ctx.lineTo(x,y):ctx.moveTo(x,y); }});
+    ctx.stroke();
+    ctx.fillStyle='#E8E4DA'; ctx.font='600 '+Math.max(9,cell*0.15)+'px sans-serif'; ctx.textAlign='center';
+    if (window.showKm!==false) ctx.fillText(a.km.toFixed(1)+' km', cx+cell/2, cy+cell-3);
+  }});
+  window.scrollTo(0,0);
+}}
+function toggleKm() {{ window.showKm=(window.showKm===false)?true:false;
+  document.getElementById('kmToggle').classList.toggle('off',!window.showKm);
+  showOnePage(); }}
+function hideOnePage() {{ document.getElementById('onePageView').style.display='none';
+  document.getElementById('mainView').style.display='block'; window.scrollTo(0,savedScroll.main); }}
 function showWeek() {{ renderList('Biggest week — {big_week_start.isoformat()} to {big_week_end.isoformat()}',
   DATA.acts.filter(a=>a.date>='{big_week_start.isoformat()}' && a.date<='{big_week_end.isoformat()}')); }}
 function showMinKm(min) {{ renderList(min>=21.1 ? 'Half-marathon-distance runs (21.1 km+)' : 'Runs of 10 km or more',

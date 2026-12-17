@@ -3,7 +3,10 @@
 Generate your own "Year in Sport" running recap page from your Garmin data:
 total distance (tap for a Jan–Dec poster of every route), monthly distances,
 tappable highlights, every run on its own page with a Garmin-style
-pace-gradient route map, and a manual Play replay with a scrubbable progress bar. One self-contained `index.html`, no dependencies
+pace-gradient route map, a manual Play replay with a scrubbable progress bar,
+and under Runs a Detail / One page choice — One page is a black
+"THE SHAPE OF MY YEAR" poster of every GPS route shape by month colour,
+with a km on/off switch for the distance label under each shape. One self-contained `index.html`, no dependencies
 except Python 3.
 
 ## ⚠️ Security first
